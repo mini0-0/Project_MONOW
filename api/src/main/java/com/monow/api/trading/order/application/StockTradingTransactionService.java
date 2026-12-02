@@ -1,12 +1,14 @@
 package com.monow.api.trading.order.application;
 
 import com.monow.api.trading.order.dto.StockOrderPrice;
+import com.monow.api.trading.order.dto.response.StockOrderResponse;
 import com.monow.domain.account.entity.Account;
 import com.monow.domain.account.repository.AccountRepository;
 import com.monow.domain.holding.entity.Holding;
 import com.monow.domain.holding.repository.HoldingRepository;
 import com.monow.domain.order.entity.Order;
 import com.monow.domain.order.entity.OrderMarketType;
+import com.monow.domain.order.entity.OrderType;
 import com.monow.domain.order.repository.OrderRepository;
 import com.monow.domain.stock.entity.Stock;
 import com.monow.domain.stock.repository.StockRepository;
@@ -38,8 +40,10 @@ public class StockTradingTransactionService {
 
     private final TransactionHistoryRepository transactionHistoryRepository;
 
+    private final OrderIdempotencyService orderIdempotencyService;
+
     @Transactional
-    public void buyStock(
+    public StockOrderResponse buyStock(
             Long userId,
             String stockCode,
             int quantity,
@@ -48,10 +52,17 @@ public class StockTradingTransactionService {
     ) {
         Account account = getAccount(userId);
 
-        Optional<Order> existingOrder = orderRepository.findByUser_IdAndIdempotencyKey(userId, idempotencyKey);
+        // 비관적 락 획득 후 멱등성 재검증
+        Optional<StockOrderResponse> existingOrder = orderIdempotencyService.findExistingOrder(
+                userId,
+                stockCode,
+                quantity,
+                OrderType.BUY,
+                idempotencyKey
+        );
 
         if (existingOrder.isPresent()) {
-            return;
+            return existingOrder.get();
         }
 
         User user = account.getUser();
@@ -83,17 +94,19 @@ public class StockTradingTransactionService {
         LocalDateTime now = LocalDateTime.now();
 
         Order order = Order.createBuyOrder(user, account, stock, idempotencyKey, orderMarketType, quantity, executionPrice, totalAmount, now, now);
-        orderRepository.save(order);
+        Order savedOrder = orderRepository.save(order);
 
         String description = stock.getStockName() + " " + quantity + "주 매수";
 
         TransactionHistory transactionHistory = TransactionHistory.createBuyHistory(user, account, order, totalAmount, beforeBalance, afterBalance, description);
         transactionHistoryRepository.save(transactionHistory);
 
+        return StockOrderResponse.from(savedOrder);
+
     }
 
     @Transactional
-    public void sellStock(
+    public StockOrderResponse sellStock(
             Long userId,
             String stockCode,
             int quantity,
@@ -102,10 +115,17 @@ public class StockTradingTransactionService {
     ) {
         Account account = getAccount(userId);
 
-        Optional<Order> existingOrder = orderRepository.findByUser_IdAndIdempotencyKey(userId, idempotencyKey);
+        // 비관적 락 획득 후 멱등성 재검증
+        Optional<StockOrderResponse> existingOrder = orderIdempotencyService.findExistingOrder(
+                userId,
+                stockCode,
+                quantity,
+                OrderType.SELL,
+                idempotencyKey
+        );
 
         if (existingOrder.isPresent()) {
-            return;
+            return existingOrder.get();
         }
 
         User user = account.getUser();
@@ -130,15 +150,18 @@ public class StockTradingTransactionService {
         LocalDateTime now = LocalDateTime.now();
 
         Order order = Order.createSellOrder(user, account, stock, idempotencyKey, orderMarketType, quantity, executionPrice, totalAmount, now, now);
-        orderRepository.save(order);
+        Order savedOrder = orderRepository.save(order);
 
         String description = stock.getStockName() + " " + quantity + "주 매도";
 
         TransactionHistory transactionHistory = TransactionHistory.createSellHistory(user, account, order, totalAmount, beforeBalance, afterBalance, description);
         transactionHistoryRepository.save(transactionHistory);
+
+        return StockOrderResponse.from(savedOrder);
+
     }
 
-    // 사용자 계좌 조회
+    // 사용자 계좌 조회 및 비관적 락 획득
     private Account getAccount(Long userId) {
         return accountRepository.findByUserIdForUpdate(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ACCOUNT_NOT_FOUND));

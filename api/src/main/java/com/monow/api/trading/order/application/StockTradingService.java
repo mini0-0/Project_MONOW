@@ -1,12 +1,14 @@
 package com.monow.api.trading.order.application;
 
 import com.monow.api.trading.order.dto.StockOrderPrice;
+import com.monow.api.trading.order.dto.response.StockOrderResponse;
 import com.monow.domain.account.entity.Account;
 import com.monow.domain.account.repository.AccountRepository;
 import com.monow.domain.holding.entity.Holding;
 import com.monow.domain.holding.repository.HoldingRepository;
 import com.monow.domain.order.entity.Order;
 import com.monow.domain.order.entity.OrderMarketType;
+import com.monow.domain.order.entity.OrderType;
 import com.monow.domain.order.repository.OrderRepository;
 import com.monow.domain.stock.entity.Stock;
 import com.monow.domain.stock.repository.StockRepository;
@@ -31,7 +33,10 @@ public class StockTradingService {
     private final StockOrderPriceService stockOrderPriceService;
 
     private final StockTradingTransactionService stockTradingTransactionService;
-    public void buyStock(
+
+    private final OrderIdempotencyService orderIdempotencyService;
+
+    public StockOrderResponse buyStock(
             Long userId,
             String stockCode,
             int quantity,
@@ -39,14 +44,25 @@ public class StockTradingService {
     ) {
         validateQuantity(quantity);
 
+        Optional<StockOrderResponse> existingOrder = orderIdempotencyService.findExistingOrder(
+                userId,
+                stockCode,
+                quantity,
+                OrderType.BUY,
+                idempotencyKey
+        );
 
-        // 주문 시점 현재가 조회
+        if (existingOrder.isPresent()) {
+            return existingOrder.get();
+        }
+
+        // 신규 주문 시점 경우에만 현재가 조회
         StockOrderPrice orderPrice = stockOrderPriceService.getOrderPrice(stockCode);
 
-        stockTradingTransactionService.buyStock(userId, stockCode, quantity, orderPrice, idempotencyKey);
+        return stockTradingTransactionService.buyStock(userId, stockCode, quantity, orderPrice, idempotencyKey);
     }
 
-    public void sellStock(
+    public StockOrderResponse sellStock(
             Long userId,
             String stockCode,
             int quantity,
@@ -54,10 +70,23 @@ public class StockTradingService {
     ) {
         validateQuantity(quantity);
 
-        // 주문 시점 현재가 조회
+        Optional<StockOrderResponse> existingOrder = orderIdempotencyService.findExistingOrder(
+                userId,
+                stockCode,
+                quantity,
+                OrderType.SELL,
+                idempotencyKey
+        );
+
+        if (existingOrder.isPresent()) {
+            return existingOrder.get();
+        }
+
+
+        // 신규 주문 시점 경우에만 현재가 조회
         StockOrderPrice orderPrice = stockOrderPriceService.getOrderPrice(stockCode);
 
-        stockTradingTransactionService.sellStock(userId, stockCode, quantity, orderPrice, idempotencyKey);
+        return stockTradingTransactionService.sellStock(userId, stockCode, quantity, orderPrice, idempotencyKey);
 
     }
 
