@@ -58,6 +58,16 @@ class StockOrderPriceServiceTest {
     @DisplayName("주문 가격 조회")
     class GetOrderPrice {
 
+        /*
+         * 테스트 시나리오
+         * KIS REST 현재가 조회가 삼성전자 KRX 가격으로 주당 352,500원을 반환한다.
+         *
+         * 실행 흐름
+         * 삼성전자의 주문 가격을 요청한다. Redis 조회 Mock은 빈 결과를 반환하고 REST 조회가 실행된다.
+         *
+         * 검증 대상
+         * 반환된 시장은 KRX이고 가격은 352,500원이다. 삼성전자 REST 현재가 조회가 호출된다.
+         */
         @Test
         @DisplayName("[성공] - Redis에 현재가가 존재하는 경우 Redis 가격 사용")
         void GivenRedisPriceExists_WhenGetOrderPrice_ThenUseRedisPrice() {
@@ -81,6 +91,16 @@ class StockOrderPriceServiceTest {
 
     }
 
+    /*
+     * 테스트 시나리오
+     * Redis에 저장된 삼성전자 현재가가 0원 또는 -1원이다.
+     *
+     * 실행 흐름
+     * 각 가격으로 주문 가격을 요청한다. Redis 값이 조회되지만 가격 검증에서 실패한다.
+     *
+     * 검증 대상
+     * 두 입력 모두 BusinessException이 발생하고 REST 현재가 조회는 호출되지 않는다.
+     */
     @ParameterizedTest
     @ValueSource(longs = {0L, -1L})
     @DisplayName("[실패] - Redis 현재가가 0 이하인 경우 예외 발생")
@@ -101,6 +121,16 @@ class StockOrderPriceServiceTest {
 
     }
 
+    /*
+     * 테스트 시나리오
+     * Redis에는 삼성전자 현재가가 없고 REST 조회는 0원 또는 -1원을 반환한다.
+     *
+     * 실행 흐름
+     * 각 가격으로 주문 가격을 요청한다. Redis에 값이 없어 REST 조회로 넘어간다.
+     *
+     * 검증 대상
+     * REST 현재가 조회가 호출되고 두 입력 모두 BusinessException이 발생한다.
+     */
     @ParameterizedTest
     @ValueSource(longs = {0L, -1L})
     @DisplayName("[실패] - REST 현재가가 0 이하인 경우 예외 발생")
@@ -121,6 +151,16 @@ class StockOrderPriceServiceTest {
         verify(stockCurrentPriceQueryService).getCurrentPrice(STOCK_CODE);
     }
 
+    /*
+     * 테스트 시나리오
+     * Redis에 삼성전자 현재가가 없고 KIS REST 현재가 조회도 실패한다.
+     *
+     * 실행 흐름
+     * Redis 조회 결과가 비어 있으면 REST 조회를 호출하고 KIS_CURRENT_PRICE_FETCH_FAILED 예외를 발생시킨다.
+     *
+     * 검증 대상
+     * 삼성전자 REST 현재가 조회가 호출되고 주문 가격 조회에서 BusinessException이 발생한다.
+     */
     @Test
     @DisplayName("[실패] - Redis에 값이 없고, KIS REST 현재가 조회도 실패한 경우 예외 발생")
     void GivenRedisPriceNotFoundAndRestFailed_WhenGetOrderPrice_ThenThrowException() {

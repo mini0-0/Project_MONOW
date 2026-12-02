@@ -1,6 +1,7 @@
 package com.monow.api.trading.order.application;
 
 import com.monow.api.trading.order.dto.StockOrderPrice;
+import com.monow.domain.order.entity.OrderType;
 import com.monow.external.kis.type.CurrentPriceMarketType;
 import com.monow.global.error.exception.BusinessException;
 import com.monow.global.error.model.ErrorCode;
@@ -15,7 +16,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
@@ -35,6 +38,9 @@ class StockTradingServiceTest {
     @Mock
     private StockTradingTransactionService stockTradingTransactionService;
 
+    @Mock
+    private OrderIdempotencyService orderIdempotencyService;
+
     @InjectMocks
     private StockTradingService stockTradingService;
 
@@ -44,17 +50,15 @@ class StockTradingServiceTest {
 
         /*
          * 테스트 시나리오
-         * 정상적인 수량으로 주식 매수 요청을 하는 경우
+         * 멱등성 키 order-request-001로 삼성전자 5주 매수를 요청한다.
          *
          * 실행 흐름
-         * 주문 수량 검증
-         * 주문 가격 조회
-         * 주문 정보와 멱등성 키를 TransactionService에 전달
+         * 기존 주문이 없는 것을 확인하고 KRX 기준 주당 352,500원의 주문 가격을 조회한다.
+         * 조회한 가격과 매수 요청 정보를 거래 처리 서비스에 전달한다.
          *
          * 검증 대상
-         * 주문 가격 조회 여부
-         * TransactionService 호출 여부
-         * idempotencyKey 전달 여부
+         * 주문 가격 조회와 매수 거래 처리 서비스가 호출되는지 확인한다.
+         * 사용자 ID, 종목 코드, 수량, 주문 가격, 멱등성 키가 정확히 전달되는지 검증한다.
          */
         @Test
         @DisplayName("[성공] - 정상적인 매수 요청 시 주문 가격 조회 후 거래 처리 호출")
@@ -64,6 +68,14 @@ class StockTradingServiceTest {
             BigDecimal currentPrice = BigDecimal.valueOf(352_500);
 
             StockOrderPrice orderPrice = new StockOrderPrice(MARKET_TYPE, currentPrice);
+
+            given(orderIdempotencyService.findExistingOrder(
+                    USER_ID,
+                    STOCK_CODE,
+                    quantity,
+                    OrderType.BUY,
+                    IDEMPOTENCY_KEY
+            )).willReturn(Optional.empty());
 
             given(stockOrderPriceService.getOrderPrice(STOCK_CODE))
                     .willReturn(orderPrice);
@@ -90,16 +102,14 @@ class StockTradingServiceTest {
 
         /*
          * 테스트 시나리오
-         * 주문 수량이 0 또는 음수인 상태로 매수 요청을 하는 경우
+         * 삼성전자 매수 수량을 0주 또는 -1주로 입력한다.
          *
          * 실행 흐름
-         * 주문 수량 검증
-         * 잘못된 수량 확인 후 예외 발생
+         * 매수 요청 시 주문 수량을 검증하고 잘못된 수량이면 예외를 발생시킨다.
          *
          * 검증 대상
-         * BusinessException 발생
-         * 주문 가격 조회 미실행
-         * TransactionService 호출 미실행
+         * 두 수량 모두 BusinessException이 발생한다.
+         * 주문 가격 조회와 거래 처리 서비스는 호출되지 않는다.
          */
         @ParameterizedTest
         @ValueSource(ints = {0, -1})
@@ -123,22 +133,28 @@ class StockTradingServiceTest {
 
         /*
          * 테스트 시나리오
-         * 정상적인 매수 요청이지만 주문 가격 조회에 실패하는 경우
+         * 기존 주문이 없는 상태에서 삼성전자 5주 매수를 요청하지만 주문 가격을 조회할 수 없다.
          *
          * 실행 흐름
-         * 주문 수량 검증
-         * 주문 가격 조회
-         * 가격 조회 과정에서 예외 발생
+         * 기존 주문이 없음을 확인한 후 주문 가격 조회 과정에서 예외를 발생시킨다.
          *
          * 검증 대상
-         * BusinessException 발생
-         * TransactionService 호출 미실행
+         * REALTIME_STOCK_PRICE_NOT_FOUND 오류 코드의 BusinessException이 발생한다.
+         * 주문 가격 조회 메서드는 호출되지만 거래 처리 서비스는 호출되지 않는다.
          */
         @Test
         @DisplayName("[실패] - 주문 가격 조회에 실패한 경우 거래 처리 미실행")
         void GivenOrderPriceLookupFailed_WhenBuyStock_ThenThrowException() {
             // Given
             int quantity = 5;
+
+            given(orderIdempotencyService.findExistingOrder(
+                    USER_ID,
+                    STOCK_CODE,
+                    quantity,
+                    OrderType.BUY,
+                    IDEMPOTENCY_KEY
+            )).willReturn(Optional.empty());
 
             given(stockOrderPriceService.getOrderPrice(STOCK_CODE))
                     .willThrow(new BusinessException(ErrorCode.REALTIME_STOCK_PRICE_NOT_FOUND));
@@ -151,10 +167,15 @@ class StockTradingServiceTest {
                             quantity,
                             IDEMPOTENCY_KEY
                     )
-            ).isInstanceOf(BusinessException.class);
+            ).isInstanceOfSatisfying(BusinessException.class, exception ->
+                            assertThat(exception.getErrorCode())
+                                    .isEqualTo(ErrorCode.REALTIME_STOCK_PRICE_NOT_FOUND)
+            );
 
+            verify(stockOrderPriceService).getOrderPrice(STOCK_CODE);
             verifyNoInteractions(stockTradingTransactionService);
         }
+
     }
 
     @Nested
@@ -163,17 +184,15 @@ class StockTradingServiceTest {
 
         /*
          * 테스트 시나리오
-         * 정상적인 수량으로 주식 매도 요청을 하는 경우
+         * 멱등성 키 order-request-001로 삼성전자 5주 매도를 요청한다.
          *
          * 실행 흐름
-         * 주문 수량 검증
-         * 주문 가격 조회
-         * 주문 정보와 멱등성 키를 TransactionService에 전달
+         * 기존 주문이 없는 것을 확인하고 KRX 기준 주당 322,500원의 주문 가격을 조회한다.
+         * 조회한 가격과 매도 요청 정보를 거래 처리 서비스에 전달한다.
          *
          * 검증 대상
-         * 주문 가격 조회 여부
-         * TransactionService 호출 여부
-         * idempotencyKey 전달 여부
+         * 주문 가격 조회와 매도 거래 처리 서비스가 호출되는지 확인한다.
+         * 사용자 ID, 종목 코드, 수량, 주문 가격, 멱등성 키가 정확히 전달되는지 검증한다.
          */
         @Test
         @DisplayName("[성공] - 정상적인 매도 요청 시 주문 가격 조회 후 거래 처리 호출")
@@ -209,16 +228,14 @@ class StockTradingServiceTest {
 
         /*
          * 테스트 시나리오
-         * 주문 수량이 0 또는 음수인 상태로 매도 요청을 하는 경우
+         * 삼성전자 매도 수량을 0주 또는 -1주로 입력한다.
          *
          * 실행 흐름
-         * 주문 수량 검증
-         * 잘못된 수량 확인 후 예외 발생
+         * 매도 요청 시 주문 수량을 검증하고 잘못된 수량이면 예외를 발생시킨다.
          *
          * 검증 대상
-         * BusinessException 발생
-         * 주문 가격 조회 미실행
-         * TransactionService 호출 미실행
+         * 두 수량 모두 BusinessException이 발생한다.
+         * 주문 가격 조회와 거래 처리 서비스는 호출되지 않는다.
          */
         @ParameterizedTest
         @ValueSource(ints = {0, -1})
@@ -242,22 +259,28 @@ class StockTradingServiceTest {
 
         /*
          * 테스트 시나리오
-         * 정상적인 매도 요청이지만 주문 가격 조회에 실패하는 경우
+         * 기존 주문이 없는 상태에서 삼성전자 5주 매도를 요청하지만 주문 가격을 조회할 수 없다.
          *
          * 실행 흐름
-         * 주문 수량 검증
-         * 주문 가격 조회
-         * 가격 조회 과정에서 예외 발생
+         * 기존 주문이 없음을 확인한 후 주문 가격 조회 과정에서 예외를 발생시킨다.
          *
          * 검증 대상
-         * BusinessException 발생
-         * TransactionService 호출 미실행
+         * REALTIME_STOCK_PRICE_NOT_FOUND 오류 코드의 BusinessException이 발생한다.
+         * 주문 가격 조회 메서드는 호출되지만 거래 처리 서비스는 호출되지 않는다.
          */
         @Test
         @DisplayName("[실패] - 주문 가격 조회에 실패한 경우 거래 처리 미실행")
         void GivenOrderPriceLookupFailed_WhenSellStock_ThenThrowException() {
             // Given
             int quantity = 5;
+
+            given(orderIdempotencyService.findExistingOrder(
+                    USER_ID,
+                    STOCK_CODE,
+                    quantity,
+                    OrderType.SELL,
+                    IDEMPOTENCY_KEY
+            )).willReturn(Optional.empty());
 
             given(stockOrderPriceService.getOrderPrice(STOCK_CODE))
                     .willThrow(new BusinessException(ErrorCode.REALTIME_STOCK_PRICE_NOT_FOUND));
@@ -270,9 +293,15 @@ class StockTradingServiceTest {
                             quantity,
                             IDEMPOTENCY_KEY
                     )
-            ).isInstanceOf(BusinessException.class);
+            ).isInstanceOfSatisfying(BusinessException.class, exception ->
+                    assertThat(exception.getErrorCode())
+                            .isEqualTo(ErrorCode.REALTIME_STOCK_PRICE_NOT_FOUND)
+            );
 
+            verify(stockOrderPriceService).getOrderPrice(STOCK_CODE);
             verifyNoInteractions(stockTradingTransactionService);
         }
     }
+
+
 }

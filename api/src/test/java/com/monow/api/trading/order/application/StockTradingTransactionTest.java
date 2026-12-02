@@ -84,6 +84,18 @@ public class StockTradingTransactionTest {
         userRepository.deleteAll();
     }
 
+    /*
+     * 테스트 시나리오
+     * 잔액 100,000,000원인 계좌에서 삼성전자 100주를 주당 250,500원에 매수 요청한다.
+     *
+     * 실행 흐름
+     * 주문 가격을 조회한 후 매수 처리 중 거래내역 저장 단계에서 예외를 발생시킨다.
+     * 이후 계좌 잔액과 보유 종목, 주문 및 거래내역의 저장 상태를 확인한다.
+     *
+     * 검증 대상
+     * 거래내역 저장 실패 예외가 발생하고 모든 거래 변경 사항이 Rollback된다.
+     * 잔액은 100,000,000원으로 유지되며 보유 종목, 주문, 거래내역은 저장되지 않는다.
+     */
     @Test
     @DisplayName("[실패] - 매수 처리 중 예외 발생 시 주문 데이터 전체 Rollback")
     void buyStock_WhenExceptionOccurs_RollbackAllChanges() {
@@ -108,7 +120,6 @@ public class StockTradingTransactionTest {
                 .when(transactionHistoryRepository)
                 .save(any(TransactionHistory.class));
 
-
         // When
         assertThatThrownBy(() -> stockTradingService.buyStock(user.getId() , STOCK_CODE, quantity, IDEMPOTENCY_KEY))
                 .isInstanceOf(RuntimeException.class)
@@ -125,6 +136,18 @@ public class StockTradingTransactionTest {
 
     }
 
+    /*
+     * 테스트 시나리오
+     * 잔액 90,000,000원인 계좌에서 보유 중인 삼성전자 10주 중 5주를 주당 250,500원에 매도 요청한다.
+     *
+     * 실행 흐름
+     * 주문 가격을 조회한 후 매도 처리 중 거래내역 저장 단계에서 예외를 발생시킨다.
+     * 이후 계좌 잔액과 보유 수량, 주문 및 거래내역의 저장 상태를 확인한다.
+     *
+     * 검증 대상
+     * 거래내역 저장 실패 예외가 발생하고 모든 거래 변경 사항이 Rollback된다.
+     * 잔액은 90,000,000원, 보유 수량은 10주로 유지되며 주문과 거래내역은 저장되지 않는다.
+     */
     @Test
     @DisplayName("[실패] - 거래내역 저장 실패 시 매도 데이터 전체 Rollback")
     void sellStock_WhenTransactionHistorySaveFails_RollbackAllChanges() {
@@ -181,6 +204,18 @@ public class StockTradingTransactionTest {
 
     }
 
+    /*
+     * 테스트 시나리오
+     * 잔액 100,000,000원인 계좌에서 삼성전자 5주를 주당 250,500원에 매수 요청한다.
+     *
+     * 실행 흐름
+     * 주문 가격을 조회한 후 매수를 처리한다.
+     * 처리가 완료되면 계좌 잔액, 보유 종목, 주문 및 거래내역의 저장 상태를 확인한다.
+     *
+     * 검증 대상
+     * 최종 잔액은 98,747,500원이며 보유 수량은 5주, 총 매수 금액은 1,252,500원이다.
+     * 주문과 거래내역은 각각 1건 저장되고 주문 가격, 수량, 거래 금액, 거래 전후 잔액이 일치한다.
+     */
     @Test
     @DisplayName("[성공] - 매수 처리 완료 시 주문 데이터 전체 Commit")
     void buyStock_WhenCompleted_CommitAllChanges() {

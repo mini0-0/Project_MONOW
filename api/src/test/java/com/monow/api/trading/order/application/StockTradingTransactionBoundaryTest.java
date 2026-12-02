@@ -78,6 +78,16 @@ public class StockTradingTransactionBoundaryTest {
         userRepository.deleteAll();
     }
 
+    /*
+     * 테스트 시나리오
+     * 잔액 100,000,000원인 계좌에서 삼성전자 5주를 주당 250,500원에 매수 요청한다.
+     *
+     * 실행 흐름
+     * 주문 가격 조회 시 트랜잭션 활성 여부를 확인하고 미리 설정한 가격을 반환한다.
+     *
+     * 검증 대상
+     * 주문 가격 조회가 호출되며, 조회 시점에는 트랜잭션이 활성화되어 있지 않다.
+     */
     @Test
     @DisplayName("[성공] - 매수 주문 가격 조회 시 Transaction 비활성 상태 검증")
     void buyStock_WhenGettingOrderPrice_TransactionIsNotActive() {
@@ -118,6 +128,16 @@ public class StockTradingTransactionBoundaryTest {
     }
 
 
+    /*
+     * 테스트 시나리오
+     * 잔액 90,000,000원인 계좌에서 보유 중인 삼성전자 10주 중 5주를 주당 250,500원에 매도 요청한다.
+     *
+     * 실행 흐름
+     * 주문 가격 조회 시 트랜잭션 활성 여부를 확인하고 미리 설정한 가격을 반환한다.
+     *
+     * 검증 대상
+     * 주문 가격 조회가 호출되며, 조회 시점에는 트랜잭션이 활성화되어 있지 않다.
+     */
     @Test
     @DisplayName("[성공] - 매도 주문 가격 조회 시 Transaction 비활성 상태 검증")
     void sellStock_WhenGettingOrderPrice_TransactionIsNotActive() {
