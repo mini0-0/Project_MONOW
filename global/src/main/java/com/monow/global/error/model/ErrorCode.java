@@ -72,9 +72,8 @@ public enum ErrorCode {
     INVALID_DEDUCTION_AMOUNT(HttpStatus.BAD_REQUEST, "INVALID_DEDUCTION_AMOUNT", "차감 금액은 0보다 커야 합니다."),
     INSUFFICIENT_BALANCE(HttpStatus.CONFLICT, "INSUFFICIENT_BALANCE", "계좌 잔액이 부족합니다."),
     INVALID_PURCHASE_PRICE(HttpStatus.BAD_REQUEST, "INVALID_PURCHASE_PRICE", "매수 가격은 0보다 커야 합니다."),
-    INVALID_ORDER_QUANTITY(HttpStatus.BAD_REQUEST, "INVALID_ORDER_QUANTITY", "주문 수량은 1주 이상이어야 합니다.");
-
-
+    INVALID_ORDER_QUANTITY(HttpStatus.BAD_REQUEST, "INVALID_ORDER_QUANTITY", "주문 수량은 1주 이상이어야 합니다."),
+    IDEMPOTENCY_KEY_CONFLICT(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_CONFLICT", "동일한 멱등성 키로 다른 주문을 요청할 수 없습니다.");
 
     private final HttpStatus status;
 
